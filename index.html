@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>C++ to JavaScript converter</title>
+  <link rel="stylesheet" href="master.css" />
+</head>
+<body>
+  <h2>C++ to JavaScript converter</h2>
+
+  <div class="container">
+    <!-- C++ Input Editor -->
+    <div class="box">
+      <label>C++ code</label>
+      <div class="editor">
+        <!-- Synced dynamically with #cppInput scroll and line count -->
+        <div class="line-numbers" id="cppLines">1</div>
+        <textarea id="cppInput">#include &lt;iostream&gt;
+using namespace std;
+
+int main() {
+    int x = 10;
+    int y = 5;
+
+    if (x > y &amp;&amp; y != 0) {
+        cout &lt;&lt; "x is bigger: " &lt;&lt; x &lt;&lt; endl;
+    } else {
+        cout &lt;&lt; "y is bigger" &lt;&lt; endl;
+    }
+
+    for (int i = 0; i &lt; 3; i++) {
+        cout &lt;&lt; "Count: " &lt;&lt; i &lt;&lt; endl;
+    }
+
+    int n;
+    cin &gt;&gt; n;
+    while (n > 0) {
+        n = n - 1;
+    }
+    return 0;
+}</textarea>
+      </div>
+    </div>
+
+    <!-- JavaScript Output Viewer -->
+    <div class="box">
+      <label>JavaScript output</label>
+      <div class="editor">
+        <div class="line-numbers" id="jsLines">1</div>
+        <textarea id="jsOutput" readonly></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- Conversion Trigger & Error Display -->
+  <button id="convertBtn">convert code</button>
+  <div id="errorBox"></div>
+
+  <!-- Load error handler first since index.js depends on its validation functions -->
+  <script src="errorHandler.js"></script>
+  <script src="index.js"></script>
+</body>
+</html>
