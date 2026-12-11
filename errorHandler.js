@@ -4,8 +4,6 @@ const CPP_KEYWORDS = new Set([
   "cout", "cin", "endl", "true", "false", "using", "namespace", "std", "main"
 ]);
 
-const CPP_TYPES = new Set(["int", "float", "double", "string", "bool", "char"]);
-
 // Strips comments and produces:
 // - codeLine: code without comments (used for transpilation)
 // - cleanLine: code with string contents emptied (prevents false positives during validation)
@@ -93,7 +91,7 @@ function checkUndeclaredVars(text, lineNum, scopes, errors) {
 }
 
 function checkDivisionByZero(text, lineNum, errors) {
-  if (/(\/|%)\s*0(?!\.\d|\d)/.test(text)) {
+  if (/(\/|%)\s*0+(\.0+)?(?![\d.])/.test(text)) {
     errors.push(`[Semantic Error] Line ${lineNum}: Math error (division by zero).`);
   }
 }
@@ -147,7 +145,7 @@ function checkErrors(sourceCode) {
   const lines = sourceCode.replace(/\r/g, "").split("\n");
   const errors = [];
   const scopes = [{}]; // Stack of variable scopes (index 0 = global)
-  let openBraces = 0;
+  const braceStack = []; // Tracks opening brace line numbers and block types
   let inBlockComment = false;
   let blockCommentStart = 0;
   let pendingForScope = false; // Prevents pushing a duplicate scope when a 'for' loop's '{' is on the next line
@@ -191,12 +189,13 @@ function checkErrors(sourceCode) {
 
     // Handle leading closing braces and pop their scopes
     while (clean.startsWith("}")) {
-      openBraces--;
-      if (openBraces < 0) {
+      if (braceStack.length === 0) {
         errors.push(`[Syntax Error] Line ${lineNum}: Extra closing brace } without a matching opening brace.`);
-        openBraces = 0;
-      } else if (scopes.length > 1) {
-        scopes.pop();
+      } else {
+        braceStack.pop();
+        if (scopes.length > 1) {
+          scopes.pop();
+        }
       }
       clean = clean.slice(1).trim();
     }
@@ -204,7 +203,7 @@ function checkErrors(sourceCode) {
     if (clean === "") continue;
 
     if (clean === "{") {
-      openBraces++;
+      braceStack.push({ line: lineNum, context: "block" });
       if (pendingForScope) pendingForScope = false;
       else scopes.push({});
       continue;
@@ -212,7 +211,7 @@ function checkErrors(sourceCode) {
 
     if (/^(int|void)\s+main\s*\(\s*\)\s*\{?$/.test(clean)) {
       if (clean.endsWith("{")) {
-        openBraces++;
+        braceStack.push({ line: lineNum, context: "main()" });
         scopes.push({});
       }
       continue;
@@ -222,7 +221,8 @@ function checkErrors(sourceCode) {
     const stmt = hasTrailingOpenBrace ? clean.slice(0, -1).trim() : clean;
 
     // Control flow: if / else if / while
-    if (stmt.startsWith("if") || stmt.startsWith("else if") || stmt.startsWith("while")) {
+    const ctrlMatch = stmt.match(/^(if|else\s+if|while)\b/);
+    if (ctrlMatch) {
       const cond = extractParenContent(stmt);
       if (cond === null) {
         errors.push(`[Syntax Error] Line ${lineNum}: Missing parentheses () around condition.`);
@@ -233,7 +233,7 @@ function checkErrors(sourceCode) {
         checkDivisionByZero(cond, lineNum, errors);
       }
       if (hasTrailingOpenBrace) {
-        openBraces++;
+        braceStack.push({ line: lineNum, context: ctrlMatch[1] });
         scopes.push({});
       }
       continue;
@@ -241,18 +241,18 @@ function checkErrors(sourceCode) {
 
     if (stmt === "else" || stmt === "do") {
       if (hasTrailingOpenBrace) {
-        openBraces++;
+        braceStack.push({ line: lineNum, context: stmt });
         scopes.push({});
       }
       continue;
     }
 
     // Control flow: for loop (pushes scope early to register loop counter)
-    if (stmt.startsWith("for")) {
+    if (/^for\b/.test(stmt)) {
       const inside = extractParenContent(stmt);
       scopes.push({});
       if (hasTrailingOpenBrace) {
-        openBraces++;
+        braceStack.push({ line: lineNum, context: "for" });
       } else {
         pendingForScope = true;
       }
@@ -289,6 +289,10 @@ function checkErrors(sourceCode) {
     // All remaining statements must terminate with a semicolon
     if (!stmt.endsWith(";")) {
       errors.push(`[Syntax Error] Line ${lineNum}: Missing semicolon ; at the end of the line.`);
+      continue;
+    }
+
+    if (stmt === "break;" || stmt === "continue;") {
       continue;
     }
 
@@ -393,6 +397,9 @@ function checkErrors(sourceCode) {
       if (rhs === "" || /[+\-*/%=&|]$/.test(rhs)) {
         errors.push(`[Syntax Error] Line ${lineNum}: Incomplete expression after assignment operator.`);
       } else {
+        if ((assignMatch[2] === "/" || assignMatch[2] === "%") && /^0+(\.0+)?$/.test(rhs)) {
+          errors.push(`[Semantic Error] Line ${lineNum}: Math error (division by zero).`);
+        }
         checkUndeclaredVars(rhs, lineNum, scopes, errors);
         checkDivisionByZero(rhs, lineNum, errors);
         if (info && !assignMatch[2]) checkTypeMismatch(info.type, rhs, lineNum, errors);
@@ -419,8 +426,11 @@ function checkErrors(sourceCode) {
   if (inBlockComment) {
     errors.push(`[Lexical Error] Line ${blockCommentStart}: Unclosed multi-line comment (/*).`);
   }
-  if (openBraces > 0) {
-    errors.push(`[Syntax Error]: Unclosed opening brace { at the end of the code.`);
+  if (braceStack.length > 0) {
+    for (let b = braceStack.length - 1; b >= 0; b--) {
+      const unclosed = braceStack[b];
+      errors.push(`[Syntax Error] Line ${unclosed.line}: Unclosed '${unclosed.context}' block (opening '{' has no matching '}').`);
+    }
   }
 
   return errors;
